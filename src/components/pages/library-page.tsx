@@ -48,7 +48,9 @@ export function LibraryPage({
   }
 
   async function search() {
-    const data = await send({ type: "Search", query });
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) return;
+    const data = await send({ type: "Search", query: trimmedQuery });
     setHits(data?.search ?? { artists: [], albums: [], songs: [] });
     setSearchAlbum(null);
     setSearchPane("songs");
@@ -83,16 +85,18 @@ export function LibraryPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <input
+          type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") void search();
           }}
+          aria-label="Search artists, albums, and songs"
           placeholder="Search artists, albums, songs"
           className="h-11 min-w-0 flex-1 rounded-md border border-white/10 bg-black/20 px-3 text-base outline-none focus:border-[var(--ferro-cyan)]"
         />
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void search()}>
-          Search
+        <Button variant="outline" size="sm" disabled={busy || !query.trim()} onClick={() => void search()}>
+          {busy ? "Working…" : "Search"}
         </Button>
         {hits ? (
           <Button variant="ghost" size="sm" onClick={clearSearch}>
@@ -134,12 +138,12 @@ export function LibraryPage({
                   searchPane === pane ? "bg-[var(--ferro-cyan)]/15 text-[var(--ferro-cyan)]" : "text-[var(--ferro-muted)]",
                 )}
               >
-                {pane}
+                {pane} <span className="font-mono text-xs opacity-70">{hits[pane].length}</span>
               </button>
             ))}
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            <Column title="Artists" className={searchPane === "artists" ? undefined : "max-md:hidden"}>
+            <Column title={`Artists (${hits.artists.length})`} className={searchPane === "artists" ? undefined : "max-md:hidden"}>
               <NameList
                 rows={hits.artists.map((artist) => ({ id: artist.id, label: artist.name, detail: artist.albumCount != null ? `${artist.albumCount} albums` : undefined }))}
                 selected={artistId}
@@ -149,7 +153,7 @@ export function LibraryPage({
                 }}
               />
             </Column>
-            <Column title="Albums" className={searchPane === "albums" ? undefined : "max-md:hidden"}>
+            <Column title={`Albums (${hits.albums.length})`} className={searchPane === "albums" ? undefined : "max-md:hidden"}>
               <NameList
                 rows={hits.albums.map((album) => ({ id: album.id, label: album.name, detail: album.artist }))}
                 selected={albumId}
@@ -159,7 +163,7 @@ export function LibraryPage({
                 }}
               />
             </Column>
-            <Column title={searchAlbum?.name ?? "Songs"} className={searchPane === "songs" ? undefined : "max-md:hidden"}>
+            <Column title={searchAlbum?.name ?? `Songs (${hits.songs.length})`} className={searchPane === "songs" ? undefined : "max-md:hidden"}>
               <SongList
                 songs={searchAlbum ? songs : hits.songs}
                 empty={searchAlbum ? "This album has no tracks." : "No matching songs."}

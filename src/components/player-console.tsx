@@ -291,6 +291,7 @@ export function PlayerConsole() {
           <button
             key={name}
             type="button"
+            aria-current={page === name ? "page" : undefined}
             onClick={() => setPage(name)}
             className={cn(
               "min-h-11 shrink-0 rounded-md px-3 py-2 text-sm [@media(hover:hover)]:min-h-0 [@media(hover:hover)]:py-1.5",
