@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { SongList } from "@/components/song-list";
@@ -19,17 +19,45 @@ export function PlaylistsPage({
   const [selected, setSelected] = useState<string | null>(null);
   const [songs, setSongs] = useState<Track[]>([]);
   const [rename, setRename] = useState("");
+  const [query, setQuery] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestId = useRef(0);
+  const busyRef = useRef(busy);
   const playlists = snapshot.library.playlists;
   const current = playlists.find((playlist) => playlist.id === selected) ?? null;
+  const filteredPlaylists = playlists.filter((playlist) =>
+    `${playlist.name} ${playlist.owner ?? ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (!busyRef.current && document.visibilityState === "visible") void send({ type: "RefreshPlaylists" });
+    };
+    refresh();
+    const id = setInterval(refresh, 15_000);
+    return () => clearInterval(id);
+  }, [send]);
 
   async function open(id: string) {
+    const currentRequest = ++requestId.current;
     setSelected(id);
+    setSongs([]);
+    setLoading(true);
+    setLoadFailed(false);
     setConfirmDelete(false);
     const playlist = playlists.find((item) => item.id === id);
     setRename(playlist?.name ?? "");
     const data = await send({ type: "LoadPlaylist", id });
+    if (currentRequest !== requestId.current) return;
     setSongs(data?.songs ?? []);
+    setLoadFailed(data == null);
+    setLoading(false);
   }
 
   return (
@@ -38,12 +66,24 @@ export function PlaylistsPage({
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-lg">Playlists</h2>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void send({ type: "RefreshPlaylists" })}>
-            Refresh
+            {busy ? "Refreshing…" : "Refresh"}
           </Button>
         </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label="Search playlists"
+          placeholder="Search playlists"
+          className="mb-3 h-10 w-full rounded-md border border-white/10 bg-black/20 px-3 text-sm outline-none focus:border-[var(--ferro-cyan)]"
+        />
         <ul className="flex flex-col gap-1">
-          {playlists.length === 0 ? <li className="text-sm text-[var(--ferro-muted)]">No playlists.</li> : null}
-          {playlists.map((playlist) => (
+          {playlists.length === 0 ? (
+            <li className="text-sm text-[var(--ferro-muted)]" role="status">No playlists.</li>
+          ) : filteredPlaylists.length === 0 ? (
+            <li className="text-sm text-[var(--ferro-muted)]" role="status">No playlists match “{query}”.</li>
+          ) : null}
+          {filteredPlaylists.map((playlist) => (
             <li key={playlist.id}>
               <button
                 type="button"
@@ -69,8 +109,11 @@ export function PlaylistsPage({
               type="button"
               className="shrink-0 rounded-md px-2 py-2 text-sm text-[var(--ferro-cyan)] md:hidden"
               onClick={() => {
+                requestId.current += 1;
                 setSelected(null);
                 setSongs([]);
+                setLoading(false);
+                setLoadFailed(false);
               }}
             >
               Playlists
@@ -88,7 +131,7 @@ export function PlaylistsPage({
         </div>
         <SongList
           songs={songs}
-          empty="Select a playlist."
+          empty={loading ? "Loading playlist…" : loadFailed ? "Could not load playlist. Try again." : selected ? "This playlist is empty." : "Select a playlist."}
           currentId={snapshot.nowPlaying.song?.id}
           onPlay={(index) => void send({ type: "Enqueue", songs, mode: { kind: "replace", playFrom: index } })}
           onAppend={(track) => void send({ type: "Enqueue", songs: [track], mode: { kind: "append" } })}
@@ -128,9 +171,12 @@ export function PlaylistsPage({
                   size="sm"
                   disabled={busy}
                   onClick={() => {
+                    requestId.current += 1;
                     void send({ type: "DeletePlaylist", id: current.id });
                     setSelected(null);
                     setSongs([]);
+                    setLoading(false);
+                    setLoadFailed(false);
                     setConfirmDelete(false);
                   }}
                 >

@@ -67,7 +67,7 @@ Force modes:
 
 ## What the UI controls
 
-Library, Queue, Quick Play, Playlists, Server, and Settings. The player bar stays pinned while the page scrolls. Library search, enqueue, stars, playlist edit, server credentials, repeat, auto-continue, and scrobble go through the daemon IPC. Theme, cava, cover art, and desktop notifications stay on the terminal.
+Library, Queue, Quick Play, Playlists, Server, and Settings. The player bar stays pinned while the page scrolls. Library, search, Quick Play lists, stars, and playlist edits query Navidrome directly, reusing Ferrosonic’s existing server login. Playback, queue, and player settings (including server setup) go through daemon IPC. Theme, cava, cover art, and desktop notifications stay on the terminal.
 
 ## Upstream reference
 
