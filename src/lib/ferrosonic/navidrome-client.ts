@@ -1,6 +1,11 @@
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 import { AsyncEntry } from "@napi-rs/keyring";
+import { parse as parseToml } from "smol-toml";
 
 import type {
   AlbumItem,
@@ -119,15 +124,80 @@ function cacheKey(settings: PlayerSettings): string {
   return `${settings.baseUrl}\n${settings.username}\n${settings.musicFolderId ?? ""}`;
 }
 
-async function getPassword(settings: PlayerSettings): Promise<string> {
+async function readPlayerConfig(settings: PlayerSettings): Promise<JsonObject | null> {
+  const configRoot = process.env.FERROSONIC_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ferrosonic");
+  try {
+    const source = await readFile(join(configRoot, "config.toml"), "utf8");
+    const config = object(parseToml(source));
+    if (!config) throw new Error("invalid config shape");
+    const baseUrl = text(config.BaseURL);
+    const username = text(config.Username);
+    if ((baseUrl && baseUrl !== settings.baseUrl) || (username && username !== settings.username)) return null;
+    return config;
+  } catch (error) {
+    if (object(error)?.code === "ENOENT") return null;
+    throw new Error("Could not read Ferrosonic's server configuration.");
+  }
+}
+
+function firstSecretLine(source: string): string {
+  return source.split("\n", 1)[0]?.replace(/\r$/, "") ?? "";
+}
+
+async function runPasswordEval(value: unknown): Promise<string> {
+  let file: string;
+  let args: string[];
+  if (typeof value === "string") {
+    file = "/bin/sh";
+    args = ["-c", value];
+  } else if (Array.isArray(value) && value.length > 0 && value.every((part) => typeof part === "string")) {
+    file = value[0] as string;
+    args = value.slice(1) as string[];
+  } else {
+    throw new Error("Ferrosonic's PasswordEval setting is invalid.");
+  }
+  const output = await new Promise<string>((resolve, reject) => {
+    const child = execFile(file, args, { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 }, (error, stdout) => {
+      if (error) reject(new Error("Ferrosonic's PasswordEval command failed."));
+      else resolve(stdout);
+    });
+    child.stdin?.end();
+  });
+  const password = firstSecretLine(output);
+  if (!password) throw new Error("Ferrosonic's PasswordEval command returned an empty password.");
+  return password;
+}
+
+async function getKeyringPassword(settings: PlayerSettings): Promise<string | null> {
   const account = `${settings.username}@${settings.baseUrl}`;
   const options = process.platform === "linux" ? { linux: { store: "secret-service" as const } } : undefined;
   const entry = new AsyncEntry(KEYRING_SERVICE, account, options);
-  const password = await entry.getPassword();
-  if (!password) {
-    throw new Error("Navidrome password is not in Ferrosonic's OS keychain. Save the server login with keychain storage to browse directly.");
+  return entry.getPassword();
+}
+
+async function getPassword(settings: PlayerSettings): Promise<string> {
+  const environmentPassword = process.env.FERROSONIC_PASSWORD;
+  if (environmentPassword) return environmentPassword;
+
+  const config = await readPlayerConfig(settings);
+  if (config?.PasswordEval != null) return runPasswordEval(config.PasswordEval);
+  const passwordFile = text(config?.PasswordFile);
+  if (passwordFile) {
+    const filePath = passwordFile.startsWith("~/") ? join(homedir(), passwordFile.slice(2)) : passwordFile;
+    const password = firstSecretLine(await readFile(filePath, "utf8"));
+    if (!password) throw new Error("Ferrosonic's PasswordFile is empty.");
+    return password;
   }
-  return password;
+  if (config?.PasswordKeyring === true || !config) {
+    const password = await getKeyringPassword(settings);
+    if (password) return password;
+    if (config?.PasswordKeyring === true) {
+      throw new Error("Navidrome password is marked for the OS keychain but is not available there.");
+    }
+  }
+  const inlinePassword = text(config?.Password);
+  if (inlinePassword) return inlinePassword;
+  throw new Error("Ferrosonic's Navidrome password could not be resolved from its configured source.");
 }
 
 class NavidromeClient {
