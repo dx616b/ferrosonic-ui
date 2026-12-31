@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getConfiguredSocketPath, holdDaemonAlive, socketExists } from "../lib/ferrosonic/daemon-ipc";
+import { getPlayerCoverArt } from "../lib/ferrosonic/player-service";
 import { handlePlayerHttp } from "../lib/ferrosonic/player-http";
 
 const DEFAULT_PORT = 4317;
@@ -332,6 +333,36 @@ if (!launch.serveUi) {
   const pathname = urlPath.split("?")[0] ?? "/";
 
   try {
+    if (pathname === "/api/cover-art") {
+      if (method !== "GET" && method !== "HEAD") {
+        res.writeHead(405, { allow: "GET, HEAD" });
+        res.end();
+        return;
+      }
+      const requestUrl = new URL(urlPath, `http://${req.headers.host ?? "localhost"}`);
+      const id = requestUrl.searchParams.get("id");
+      if (!id || id.length > 512) {
+        res.writeHead(400, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "Invalid cover-art id." }));
+        return;
+      }
+      const requestedSize = Number(requestUrl.searchParams.get("size") ?? 256);
+      const size = Number.isFinite(requestedSize) ? Math.max(32, Math.min(1200, Math.round(requestedSize))) : 256;
+      try {
+        const image = await getPlayerCoverArt(id, size);
+        res.writeHead(200, {
+          "content-type": image.contentType,
+          "cache-control": "private, max-age=3600",
+          "x-content-type-options": "nosniff",
+        });
+        res.end(method === "HEAD" ? undefined : Buffer.from(image.bytes));
+      } catch {
+        res.writeHead(502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(method === "HEAD" ? undefined : JSON.stringify({ error: "Cover art is unavailable." }));
+      }
+      return;
+    }
+
     if (pathname === "/api/player") {
       const raw = method === "POST" ? await readBody(req) : undefined;
       const result = await handlePlayerHttp(method, raw);

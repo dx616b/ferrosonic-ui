@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { CoverArt } from "@/components/cover-art";
 import { Button } from "@/components/ui/button";
 import { SongList } from "@/components/song-list";
 import type { PlayerCommand, PlayerData, PlayerSnapshot, Track } from "@/lib/ferrosonic/types";
@@ -93,9 +94,14 @@ export function PlaylistsPage({
                   selected === playlist.id && "bg-[var(--ferro-cyan)]/15 text-[var(--ferro-cyan)]",
                 )}
               >
-                <span className="block truncate text-sm">{playlist.name}</span>
-                <span className="block text-xs text-[var(--ferro-muted)]">
-                  {playlist.songCount} songs{playlist.owner ? ` · ${playlist.owner}` : ""}
+                <span className="flex items-center gap-3">
+                  {playlist.coverArtId ? <CoverArt id={playlist.coverArtId} size={96} className="size-10 shrink-0 rounded" /> : null}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">{playlist.name}</span>
+                    <span className="block truncate text-xs text-[var(--ferro-muted)]">
+                      {playlist.songCount} songs{playlist.owner ? ` · ${playlist.owner}` : ""}
+                    </span>
+                  </span>
                 </span>
               </button>
             </li>

@@ -88,6 +88,8 @@ function childFromTrack(track: Track): Record<string, unknown> {
     title: track.title,
     artist: track.artist,
     album: track.album,
+    genre: track.genre,
+    coverArt: track.coverArtId,
     duration: track.duration,
     track: track.track,
     bitRate: track.bitRate,
@@ -203,6 +205,8 @@ export function mapChild(raw: Record<string, unknown>): Track {
     title: String(raw.title ?? "Untitled"),
     artist: str(raw.artist),
     album: str(raw.album),
+    genre: str(raw.genre),
+    coverArtId: str(raw.coverArt),
     duration: num(raw.duration),
     track: num(raw.track),
     starred: raw.starred != null && raw.starred !== false,
@@ -218,6 +222,7 @@ function mapArtist(raw: Record<string, unknown>): ArtistItem {
     id: String(raw.id ?? ""),
     name: String(raw.name ?? "Unknown artist"),
     albumCount: num(raw.albumCount),
+    coverArtId: str(raw.coverArt),
   };
 }
 
@@ -230,6 +235,8 @@ function mapAlbum(raw: Record<string, unknown>): AlbumItem {
     songCount: num(raw.songCount),
     year: num(raw.year),
     duration: num(raw.duration),
+    genre: str(raw.genre),
+    coverArtId: str(raw.coverArt),
   };
 }
 
@@ -240,6 +247,7 @@ function mapPlaylist(raw: Record<string, unknown>): PlaylistItem {
     songCount: num(raw.songCount) ?? 0,
     duration: num(raw.duration),
     owner: str(raw.owner),
+    coverArtId: str(raw.coverArt),
   };
 }
 
