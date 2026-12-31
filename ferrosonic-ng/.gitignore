@@ -1,0 +1,39 @@
+# Build artifacts
+/target/
+mutants.out/
+mutants.out.*/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Claude Code (project-local AI working files)
+CLAUDE.md
+CLAUDE.md2
+CLAUDE.local.md
+.claude/
+.claudeignore
+.claude-block-count.jsonl
+.rust-audit-marker
+.rust-project-init-seen
+.rust-project-init-skip
+
+# Local planning notes (not for the repo)
+PLANNING.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Config (may contain credentials)
+config.toml
+TESTING-PLAN.md
+
+# insta rejected snapshots (never committed)
+*.snap.new

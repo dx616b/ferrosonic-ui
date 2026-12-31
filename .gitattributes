@@ -1,0 +1,4 @@
+# Terminal snapshots deliberately preserve right-side spaces for layout assertions.
+ferrosonic-ng/tests/snapshots/*.snap whitespace=-blank-at-eol
+# Fuzz corpora include control bytes and trailing whitespace as test inputs.
+ferrosonic-ng/tests/__fuzz__/*/corpus/* whitespace=-blank-at-eol

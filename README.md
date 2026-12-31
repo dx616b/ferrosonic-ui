@@ -34,10 +34,9 @@ systemctl --user stop ferrosonic-ui.service
 ```
 
 Build the binary yourself (needs Node.js and [Bun](https://bun.sh)).
-The player source lives in the `ferrosonic-ng` submodule:
+The player backend is vendored in [`ferrosonic-ng/`](./ferrosonic-ng), so a normal checkout contains everything needed:
 
 ```bash
-git submodule update --init
 npm install
 npm run build:exe
 ./dist/ferrosonic-ui
@@ -69,13 +68,9 @@ Force modes:
 
 Library, Queue, Quick Play, Playlists, Server, and Settings. The player bar stays pinned while the page scrolls. Library, search, Quick Play lists, stars, and playlist edits query Navidrome directly, reusing Ferrosonic’s existing server login. Playback, queue, and player settings (including server setup) go through daemon IPC. Theme, cava, cover art, and desktop notifications stay on the terminal.
 
-## Upstream reference
+## Player backend
 
-Slim IPC sources from ferrosonic-ng live under [`reference/ferrosonic-ng`](./reference/ferrosonic-ng). Full player:
-
-```bash
-git clone https://github.com/dx616b/ferrosonic-ng.git
-```
+The full player backend lives in [`ferrosonic-ng/`](./ferrosonic-ng) and is maintained in this repository alongside the web UI. The upstream project is [dx616b/ferrosonic-ng](https://github.com/dx616b/ferrosonic-ng). Slim IPC reference sources remain under [`reference/ferrosonic-ng`](./reference/ferrosonic-ng).
 
 ## Stack
 
