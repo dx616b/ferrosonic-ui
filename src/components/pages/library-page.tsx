@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { SongList } from "@/components/song-list";
@@ -24,47 +24,79 @@ export function LibraryPage({
   const [hits, setHits] = useState<PlayerData["search"]>();
   const [searchPane, setSearchPane] = useState<"artists" | "albums" | "songs">("songs");
   const [searchAlbum, setSearchAlbum] = useState<AlbumItem | null>(null);
+  const [loading, setLoading] = useState<"search" | "artist" | "album" | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestId = useRef(0);
 
   const artists = snapshot.library.artists;
 
   async function openArtist(artist: ArtistItem) {
+    const currentRequest = ++requestId.current;
     setHits(undefined);
     setSearchAlbum(null);
     setArtistId(artist.id);
     setAlbumId(null);
+    setAlbums([]);
     setSongs([]);
+    setLoading("artist");
+    setLoadFailed(false);
     const data = await send({ type: "LoadArtist", id: artist.id });
+    if (currentRequest !== requestId.current) return;
     setAlbums(data?.albums ?? []);
+    setLoadFailed(data == null);
+    setLoading(null);
   }
 
   async function openAlbum(album: AlbumItem) {
+    const currentRequest = ++requestId.current;
     setAlbumId(album.id);
+    setSongs([]);
+    setLoading("album");
+    setLoadFailed(false);
     if (hits) {
       setSearchAlbum(album);
       setSearchPane("songs");
     }
     const data = await send({ type: "LoadAlbum", id: album.id });
+    if (currentRequest !== requestId.current) return;
     setSongs(data?.songs ?? []);
+    setLoadFailed(data == null);
+    setLoading(null);
   }
 
   async function search() {
-    const data = await send({ type: "Search", query });
-    setHits(data?.search ?? { artists: [], albums: [], songs: [] });
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) return;
+    const currentRequest = ++requestId.current;
+    setHits({ artists: [], albums: [], songs: [] });
     setSearchAlbum(null);
     setSearchPane("songs");
     setArtistId(null);
     setAlbumId(null);
     setSongs([]);
+    setLoading("search");
+    setLoadFailed(false);
+    const data = await send({ type: "Search", query: trimmedQuery });
+    if (currentRequest !== requestId.current) return;
+    setHits(data?.search ?? { artists: [], albums: [], songs: [] });
+    setLoadFailed(data == null);
+    setLoading(null);
   }
 
   function clearSearch() {
+    requestId.current += 1;
     setHits(undefined);
     setSearchAlbum(null);
     setAlbumId(null);
     setSongs([]);
+    setLoading(null);
+    setLoadFailed(false);
   }
 
   function backLibrary() {
+    requestId.current += 1;
+    setLoading(null);
+    setLoadFailed(false);
     if (albumId) {
       setAlbumId(null);
       setSongs([]);
@@ -79,20 +111,31 @@ export function LibraryPage({
     void send({ type: "Enqueue", songs: list, mode: { kind: "replace", playFrom: index } });
   }
 
+  async function toggleStar(track: Track) {
+    const data = await send({ type: "ToggleStar", id: track.id });
+    const star = data?.starred;
+    if (!star) return;
+    const update = (item: Track) => (item.id === star.id ? { ...item, starred: star.starred } : item);
+    setSongs((current) => current.map(update));
+    setHits((current) => (current ? { ...current, songs: current.songs.map(update) } : current));
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <input
+          type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") void search();
           }}
+          aria-label="Search artists, albums, and songs"
           placeholder="Search artists, albums, songs"
           className="h-11 min-w-0 flex-1 rounded-md border border-white/10 bg-black/20 px-3 text-base outline-none focus:border-[var(--ferro-cyan)]"
         />
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void search()}>
-          Search
+        <Button variant="outline" size="sm" disabled={busy || !query.trim()} onClick={() => void search()}>
+          {busy ? "Working…" : "Search"}
         </Button>
         {hits ? (
           <Button variant="ghost" size="sm" onClick={clearSearch}>
@@ -134,14 +177,15 @@ export function LibraryPage({
                   searchPane === pane ? "bg-[var(--ferro-cyan)]/15 text-[var(--ferro-cyan)]" : "text-[var(--ferro-muted)]",
                 )}
               >
-                {pane}
+                {pane} <span className="font-mono text-xs opacity-70">{hits[pane].length}</span>
               </button>
             ))}
           </div>
           <div className="grid gap-4 md:grid-cols-3">
-            <Column title="Artists" className={searchPane === "artists" ? undefined : "max-md:hidden"}>
+            <Column title={`Artists (${hits.artists.length})`} className={searchPane === "artists" ? undefined : "max-md:hidden"}>
               <NameList
                 rows={hits.artists.map((artist) => ({ id: artist.id, label: artist.name, detail: artist.albumCount != null ? `${artist.albumCount} albums` : undefined }))}
+                empty={loading === "search" ? "Searching artists…" : loadFailed ? "Search failed." : "No matching artists."}
                 selected={artistId}
                 onPick={(id) => {
                   const artist = hits.artists.find((item) => item.id === id);
@@ -149,9 +193,10 @@ export function LibraryPage({
                 }}
               />
             </Column>
-            <Column title="Albums" className={searchPane === "albums" ? undefined : "max-md:hidden"}>
+            <Column title={`Albums (${hits.albums.length})`} className={searchPane === "albums" ? undefined : "max-md:hidden"}>
               <NameList
                 rows={hits.albums.map((album) => ({ id: album.id, label: album.name, detail: album.artist }))}
+                empty={loading === "search" ? "Searching albums…" : loadFailed ? "Search failed." : "No matching albums."}
                 selected={albumId}
                 onPick={(id) => {
                   const album = hits.albums.find((item) => item.id === id);
@@ -159,10 +204,20 @@ export function LibraryPage({
                 }}
               />
             </Column>
-            <Column title={searchAlbum?.name ?? "Songs"} className={searchPane === "songs" ? undefined : "max-md:hidden"}>
+            <Column title={searchAlbum?.name ?? `Songs (${hits.songs.length})`} className={searchPane === "songs" ? undefined : "max-md:hidden"}>
               <SongList
                 songs={searchAlbum ? songs : hits.songs}
-                empty={searchAlbum ? "This album has no tracks." : "No matching songs."}
+                empty={
+                  loading === "search"
+                    ? "Searching songs…"
+                    : loading === "album"
+                      ? "Loading tracks…"
+                      : loadFailed
+                        ? "Could not load songs. Try again."
+                        : searchAlbum
+                          ? "This album has no tracks."
+                          : "No matching songs."
+                }
                 albumNumbers={searchAlbum != null}
                 onPlay={(index) => {
                   const list = searchAlbum ? songs : hits.songs;
@@ -171,7 +226,7 @@ export function LibraryPage({
                   playSongs(searchAlbum ? list : [song], searchAlbum ? index : 0);
                 }}
                 onAppend={(track) => void send({ type: "Enqueue", songs: [track], mode: { kind: "append" } })}
-                onStar={(track) => void send({ type: "ToggleStar", id: track.id })}
+                onStar={(track) => void toggleStar(track)}
               />
             </Column>
           </div>
@@ -199,6 +254,7 @@ export function LibraryPage({
                 label: album.name,
                 detail: [album.year, album.songCount != null ? `${album.songCount} songs` : undefined].filter(Boolean).join(" · "),
               }))}
+              empty={loading === "artist" ? "Loading albums…" : loadFailed ? "Could not load albums. Try again." : "No albums found."}
               selected={albumId}
               onPick={(id) => {
                 const album = albums.find((item) => item.id === id);
@@ -209,12 +265,20 @@ export function LibraryPage({
           <Column title="Songs" className={albumId ? undefined : "max-md:hidden"} onBack={backLibrary}>
             <SongList
               songs={songs}
-              empty="Open an album to see its tracks."
+              empty={
+                loading === "album"
+                  ? "Loading tracks…"
+                  : loadFailed
+                    ? "Could not load tracks. Try again."
+                    : albumId
+                      ? "This album has no tracks."
+                      : "Open an album to see its tracks."
+              }
               albumNumbers
               currentId={snapshot.nowPlaying.song?.id}
               onPlay={(index) => playSongs(songs, index)}
               onAppend={(track) => void send({ type: "Enqueue", songs: [track], mode: { kind: "append" } })}
-              onStar={(track) => void send({ type: "ToggleStar", id: track.id })}
+              onStar={(track) => void toggleStar(track)}
             />
           </Column>
         </div>
@@ -253,12 +317,14 @@ function NameList({
   rows,
   selected,
   onPick,
+  empty = "Nothing here.",
 }: {
   rows: { id: string; label: string; detail?: string }[];
   selected: string | null;
   onPick: (id: string) => void;
+  empty?: string;
 }) {
-  if (rows.length === 0) return <p className="text-sm text-[var(--ferro-muted)]">Nothing here.</p>;
+  if (rows.length === 0) return <p className="text-sm text-[var(--ferro-muted)]" role="status">{empty}</p>;
   return (
     <ul className="flex flex-col gap-1">
       {rows.map((row) => (

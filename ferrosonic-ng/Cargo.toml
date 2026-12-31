@@ -1,0 +1,157 @@
+[package]
+name = "ferrosonic"
+version = "0.7.1"
+edition = "2021"
+description = "A terminal-based Subsonic music client with bit-perfect audio playback"
+license = "MIT"
+authors = ["ferrosonic contributors"]
+
+[lib]
+name = "ferrosonic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrosonic"
+path = "src/bin/ferrosonic.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full", "sync", "process", "signal"] }
+
+# Terminal UI
+ratatui = "0.29"
+crossterm = "0.28"
+
+# HTTP client for Subsonic API. rustls (not openssl) so the release
+# binary can be statically linked against musl and run on any distro.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+# Error handling
+thiserror = "2"
+anyhow = "1"
+
+# D-Bus / MPRIS
+zbus = "5.19.1"
+mpris-server = "0.8"
+
+# Unix utilities
+libc = "0.2"
+
+# Utilities
+dirs = "6"
+url = "2"
+urlencoding = "2"
+md5 = "0.7"
+rand = "0.8"
+# Secret newtype: explicit drop-zeroize on the boxed password bytes.
+zeroize = { version = "1.8", features = ["derive"] }
+# OS keychain credential storage. Default `v1` feature maps to the
+# zbus secret-service store on Linux (pure-Rust D-Bus + RustCrypto, no
+# libdbus C dep so the musl static release binary is preserved) and the
+# apple-native Keychain on macOS. The Windows store is target-gated and
+# never compiles on the Linux/macOS fleet.
+keyring = "4"
+strum = "0.26"
+strum_macros = "0.26"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Async channels
+futures = "0.3"
+
+# Async trait methods with `dyn` support (DaemonClient trait)
+async-trait = "0.1"
+
+# Per-process temp file for cava config (auto-cleanup, no path collision)
+tempfile = "3"
+
+# Terminal emulator for cava integration
+vt100 = "0.15"
+
+# Cover-art display: ratatui-image autodetects kitty / iTerm2 / sixel
+# and falls back to half-blocks in terminals without image support.
+# `image` is the JPEG/PNG decoder ratatui-image consumes.
+ratatui-image = { version = "8", default-features = false, features = ["chafa"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+# Direct libchafa wrapper for high-quality halfblocks (ratatui-image's
+# bundled chafa wrapper doesn't expose dither / work-factor knobs).
+libloading = "0.8"
+
+# Live tokio runtime introspection (opt-in via --features console). Heavyweight
+# transitive deps (tonic+prost); gated so non-debug builds pay nothing.
+console-subscriber = { version = "0.4", optional = true }
+
+[features]
+default = []
+console = ["dep:console-subscriber"]
+
+[dev-dependencies]
+# Async HTTP fakes for Subsonic API. Records request bodies for
+# assertions; mounts on a local port.
+wiremock = "0.6"
+# Property-based testing with proper shrinking.
+proptest = "1"
+# Readable diffs on assertion failures.
+pretty_assertions = "1"
+# Pattern-match assertions for enums.
+assert_matches = "1"
+# Time and IO mocking utilities (`tokio::time::pause`, `block_on`).
+tokio-test = "0.4"
+# Trait-level mocks where a dyn-Trait boundary already exists.
+mockall = "0.13"
+# Serialize tests that share global state (env vars, working dir).
+serial_test = "3"
+# Subprocess-based binary tests (asserts on exit code, stdout, stderr).
+assert_cmd = "2"
+predicates = "3"
+# Snapshot testing for ratatui frame output.
+insta = "1"
+# Inline snapshot testing for unit-scale expects (rust-analyzer pattern).
+# UPDATE_EXPECT=1 cargo nextest run to rewrite inline literals.
+expect-test = "1"
+# Fuzz + property hybrid, stable Rust, multi-engine (libfuzzer/AFL/Honggfuzz).
+# Replaces cargo-fuzz; targets are #[test] fns that also run as property tests.
+bolero = "0.10"
+# Assert on tracing events instead of log line content.
+tracing-test = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Test/dev builds statically link the full lib + 385 deps into each of
+# 151 integration-test binaries. Full DWARF (cargo default debug=2) made
+# each ~185MB / target ~30G. line-tables keeps file:line in panics and
+# backtraces, drops local-variable symbols, roughly halves binary size.
+[profile.dev]
+debug = "line-tables-only"
+
+# Correctness lints learned from the 2026-05-13 audit. Tightened over
+# time as warnings are cleaned up. See docs/AUDIT-2026-05-13.md.
+[lints.clippy]
+# Holding std::sync::Mutex across .await is a classic deadlock trap;
+# the audit found patterns close to this so we deny it outright.
+await_holding_lock = "deny"
+# Dropping a future is almost always a bug.
+let_underscore_future = "deny"
+# Soft enforcement on panic-prone idioms; promote to deny once src/ is
+# clean of legacy unwrap/expect/panic call-sites.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+# A Mutex<bool> can usually be an AtomicBool with less contention.
+mutex_atomic = "warn"
+# Surfaces calls to methods banned in clippy.toml disallowed-methods.
+disallowed_methods = "warn"

@@ -1,0 +1,408 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { AsyncEntry } from "@napi-rs/keyring";
+
+import type {
+  AlbumItem,
+  ArtistItem,
+  LibraryLists,
+  PlayerCommand,
+  PlayerData,
+  PlayerSettings,
+  PlaylistItem,
+  Track,
+} from "./types";
+
+const API_VERSION = "1.16.1";
+const CLIENT_NAME = "ferrosonic-web";
+const KEYRING_SERVICE = "ferrosonic";
+const LIBRARY_CACHE_MS = 30_000;
+
+interface NavidromeLibraryResult {
+  library: LibraryLists;
+  warnings: string[];
+}
+
+let libraryCache: { key: string; expiresAt: number; value: NavidromeLibraryResult } | null = null;
+let libraryFailure: { key: string; expiresAt: number; error: Error } | null = null;
+let libraryRequest: { key: string; promise: Promise<NavidromeLibraryResult> } | null = null;
+let libraryEpoch = 0;
+
+type JsonObject = Record<string, unknown>;
+
+function object(value: unknown): JsonObject | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as JsonObject;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function number(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function rows(value: unknown): JsonObject[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const row = object(item);
+    return row ? [row] : [];
+  });
+}
+
+function resultOr<T>(result: PromiseSettledResult<T>, label: string, warnings: string[], fallback: T): T {
+  if (result.status === "fulfilled") return result.value;
+  const reason = result.reason instanceof Error ? result.reason.message : "request failed";
+  warnings.push(`${label}: ${reason}`);
+  return fallback;
+}
+
+function mapTrack(raw: JsonObject): Track {
+  const starred = raw.starred;
+  return {
+    id: String(raw.id ?? ""),
+    title: String(raw.title ?? raw.name ?? "Untitled"),
+    artist: text(raw.artist),
+    album: text(raw.album),
+    duration: number(raw.duration),
+    track: number(raw.track),
+    starred: starred === true || (typeof starred === "string" && starred !== "0"),
+    bitRate: number(raw.bitRate),
+    suffix: text(raw.suffix),
+    samplingRate: number(raw.samplingRate),
+    streamUrl: text(raw.streamUrl) ?? text(raw.radio_stream_url),
+  };
+}
+
+function mapArtist(raw: JsonObject): ArtistItem {
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? "Unknown artist"),
+    albumCount: number(raw.albumCount),
+  };
+}
+
+function mapAlbum(raw: JsonObject): AlbumItem {
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? "Untitled"),
+    artist: text(raw.artist),
+    artistId: text(raw.artistId),
+    songCount: number(raw.songCount),
+    year: number(raw.year),
+    duration: number(raw.duration),
+  };
+}
+
+function mapPlaylist(raw: JsonObject): PlaylistItem {
+  return {
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? "Playlist"),
+    songCount: number(raw.songCount) ?? 0,
+    duration: number(raw.duration),
+    owner: text(raw.owner),
+  };
+}
+
+function mapFolder(raw: JsonObject) {
+  const id = number(raw.id);
+  return id == null ? null : { id, name: String(raw.name ?? "Library") };
+}
+
+function cacheKey(settings: PlayerSettings): string {
+  return `${settings.baseUrl}\n${settings.username}\n${settings.musicFolderId ?? ""}`;
+}
+
+async function getPassword(settings: PlayerSettings): Promise<string> {
+  const account = `${settings.username}@${settings.baseUrl}`;
+  const options = process.platform === "linux" ? { linux: { store: "secret-service" as const } } : undefined;
+  const entry = new AsyncEntry(KEYRING_SERVICE, account, options);
+  const password = await entry.getPassword();
+  if (!password) {
+    throw new Error("Navidrome password is not in Ferrosonic's OS keychain. Save the server login with keychain storage to browse directly.");
+  }
+  return password;
+}
+
+class NavidromeClient {
+  private constructor(
+    private readonly baseUrl: URL,
+    private readonly username: string,
+    private readonly password: string,
+    private readonly musicFolderId: number | null,
+  ) {}
+
+  static async connect(settings: PlayerSettings): Promise<NavidromeClient> {
+    if (!settings.baseUrl || !settings.username) {
+      throw new Error("Set up a Navidrome server in Ferrosonic first.");
+    }
+    let baseUrl: URL;
+    try {
+      const normalized = settings.baseUrl.endsWith("/") ? settings.baseUrl : `${settings.baseUrl}/`;
+      baseUrl = new URL(normalized);
+      if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") throw new Error("unsupported protocol");
+    } catch {
+      throw new Error("Ferrosonic has an invalid Navidrome server URL.");
+    }
+    return new NavidromeClient(baseUrl, settings.username, await getPassword(settings), settings.musicFolderId);
+  }
+
+  async request(action: string, params: Array<[string, string]> = [], scoped = false): Promise<JsonObject> {
+    const salt = randomBytes(8).toString("hex");
+    const token = createHash("md5").update(this.password + salt).digest("hex");
+    const url = new URL(`rest/${action}`, this.baseUrl);
+    url.searchParams.set("u", this.username);
+    url.searchParams.set("t", token);
+    url.searchParams.set("s", salt);
+    url.searchParams.set("v", API_VERSION);
+    url.searchParams.set("c", CLIENT_NAME);
+    url.searchParams.set("f", "json");
+    if (scoped && this.musicFolderId != null) url.searchParams.set("musicFolderId", String(this.musicFolderId));
+    for (const [key, value] of params) url.searchParams.append(key, value);
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`Navidrome returned HTTP ${response.status}.`);
+    const body = object(await response.json());
+    const payload = object(body?.["subsonic-response"]);
+    if (!payload) throw new Error("Navidrome returned an invalid Subsonic response.");
+    if (payload.status !== "ok") {
+      const error = object(payload.error);
+      const code = number(error?.code);
+      const message = text(error?.message) ?? "Navidrome rejected the request.";
+      throw new Error(code == null ? message : `Navidrome API ${code}: ${message}`);
+    }
+    return payload;
+  }
+
+  async getArtists(): Promise<ArtistItem[]> {
+    try {
+      const data = object((await this.request("getArtists", [], true)).artists);
+      return rows(data?.index).flatMap((bucket) => rows(bucket.artist).map(mapArtist));
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Navidrome API 70:")) return [];
+      throw error;
+    }
+  }
+
+  async getAlbums(artistId: string): Promise<AlbumItem[]> {
+    const artist = object((await this.request("getArtist", [["id", artistId]])).artist);
+    return rows(artist?.album).map(mapAlbum);
+  }
+
+  async getAlbumSongs(albumId: string): Promise<Track[]> {
+    const album = object((await this.request("getAlbum", [["id", albumId]])).album);
+    return rows(album?.song).map(mapTrack);
+  }
+
+  async getPlaylistSongs(playlistId: string): Promise<Track[]> {
+    const playlist = object((await this.request("getPlaylist", [["id", playlistId]])).playlist);
+    return rows(playlist?.entry).map(mapTrack);
+  }
+
+  async getPlaylists(): Promise<PlaylistItem[]> {
+    const playlists = object((await this.request("getPlaylists")).playlists);
+    return rows(playlists?.playlist).map(mapPlaylist);
+  }
+
+  async getStarred(): Promise<Track[]> {
+    const starred = object((await this.request("getStarred2")).starred2);
+    return rows(starred?.song).map(mapTrack);
+  }
+
+  async getRandom(): Promise<Track[]> {
+    const random = object((await this.request("getRandomSongs", [["size", "500"]], true)).randomSongs);
+    return rows(random?.song).map(mapTrack);
+  }
+
+  async getRadio(): Promise<Track[]> {
+    const radio = object((await this.request("getInternetRadioStations")).internetRadioStations);
+    return rows(radio?.internetRadioStation).map(mapTrack);
+  }
+
+  async getFolders(): Promise<LibraryLists["folders"]> {
+    const folders = object((await this.request("getMusicFolders")).musicFolders);
+    return rows(folders?.musicFolder).flatMap((folder) => {
+      const mapped = mapFolder(folder);
+      return mapped ? [mapped] : [];
+    });
+  }
+
+  async search(query: string): Promise<NonNullable<PlayerData["search"]>> {
+    const result = object((await this.request("search3", [
+      ["query", query],
+      ["artistCount", "100"],
+      ["albumCount", "100"],
+      ["songCount", "200"],
+    ], true)).searchResult3);
+    return {
+      artists: rows(result?.artist).map(mapArtist),
+      albums: rows(result?.album).map(mapAlbum),
+      songs: rows(result?.song).map(mapTrack),
+    };
+  }
+
+  async getLibrary(): Promise<NavidromeLibraryResult> {
+    const results = await Promise.allSettled([
+      this.getArtists(),
+      this.getPlaylists(),
+      this.getStarred(),
+      this.getRandom(),
+      this.getRadio(),
+      this.getFolders(),
+    ]);
+    const warnings: string[] = [];
+    const artists = resultOr(results[0], "Artists", warnings, []);
+    const playlists = resultOr(results[1], "Playlists", warnings, []);
+    const starred = resultOr(results[2], "Starred songs", warnings, []);
+    const random = resultOr(results[3], "Random songs", warnings, []);
+    const radio = resultOr(results[4], "Radio stations", warnings, []);
+    const folders = resultOr(results[5], "Music folders", warnings, []);
+    return { library: { artists, playlists, starred, random, radio, folders }, warnings };
+  }
+
+  async setStar(id: string, starred: boolean): Promise<void> {
+    await this.request(starred ? "star" : "unstar", [["id", id]]);
+  }
+
+  async createPlaylist(name: string, songIds: string[]): Promise<void> {
+    await this.request("createPlaylist", [["name", name], ...songIds.map((id) => ["songId", id] as [string, string])]);
+  }
+
+  async renamePlaylist(id: string, name: string): Promise<void> {
+    await this.request("updatePlaylist", [["playlistId", id], ["name", name]]);
+  }
+
+  async deletePlaylist(id: string): Promise<void> {
+    await this.request("deletePlaylist", [["id", id]]);
+  }
+
+  async addPlaylistSong(playlistId: string, songId: string): Promise<void> {
+    await this.request("updatePlaylist", [["playlistId", playlistId], ["songIdToAdd", songId]]);
+  }
+
+  async removePlaylistSong(playlistId: string, index: number): Promise<void> {
+    await this.request("updatePlaylist", [["playlistId", playlistId], ["songIndexToRemove", String(index)]]);
+  }
+}
+
+export async function getNavidromeLibrary(settings: PlayerSettings, force = false): Promise<NavidromeLibraryResult> {
+  const key = cacheKey(settings);
+  if (!force && libraryCache?.key === key && libraryCache.expiresAt > Date.now()) return libraryCache.value;
+  if (!force && libraryFailure?.key === key && libraryFailure.expiresAt > Date.now()) throw libraryFailure.error;
+  if (!force && libraryRequest?.key === key) return libraryRequest.promise;
+
+  const requestEpoch = libraryEpoch;
+  const promise = NavidromeClient.connect(settings)
+    .then((client) => client.getLibrary())
+    .then((library) => {
+      if (requestEpoch === libraryEpoch) {
+        libraryCache = { key, expiresAt: Date.now() + LIBRARY_CACHE_MS, value: library };
+        libraryFailure = null;
+      }
+      return library;
+    })
+    .catch((error: unknown) => {
+      const failure = error instanceof Error ? error : new Error("Navidrome request failed.");
+      if (requestEpoch === libraryEpoch) libraryFailure = { key, expiresAt: Date.now() + LIBRARY_CACHE_MS, error: failure };
+      throw failure;
+    })
+    .finally(() => {
+      if (libraryRequest?.promise === promise) libraryRequest = null;
+    });
+  libraryRequest = { key, promise };
+  return promise;
+}
+
+export function invalidateNavidromeLibrary(): void {
+  libraryEpoch += 1;
+  libraryCache = null;
+  libraryFailure = null;
+  libraryRequest = null;
+}
+
+async function refreshNavidromePlaylists(settings: PlayerSettings): Promise<void> {
+  const key = cacheKey(settings);
+  const cached = libraryCache;
+  if (cached?.key !== key) {
+    invalidateNavidromeLibrary();
+    await getNavidromeLibrary(settings, true);
+    return;
+  }
+
+  const playlists = await (await NavidromeClient.connect(settings)).getPlaylists();
+  libraryEpoch += 1;
+  libraryRequest = null;
+  libraryFailure = null;
+  libraryCache = {
+    key,
+    expiresAt: Date.now() + LIBRARY_CACHE_MS,
+    value: {
+      library: { ...cached.value.library, playlists },
+      warnings: cached.value.warnings.filter((warning) => !warning.startsWith("Playlists:")),
+    },
+  };
+}
+
+export async function runNavidromeCommand(
+  settings: PlayerSettings,
+  command: PlayerCommand,
+): Promise<PlayerData | undefined> {
+  const client = await NavidromeClient.connect(settings);
+  switch (command.type) {
+    case "LoadArtist":
+      return { albums: await client.getAlbums(command.id) };
+    case "LoadAlbum":
+      return { songs: await client.getAlbumSongs(command.id) };
+    case "LoadPlaylist":
+      return { songs: await client.getPlaylistSongs(command.id) };
+    case "Search":
+      return { search: await client.search(command.query) };
+    case "ToggleStar": {
+      const starred = await client.getStarred();
+      const nextState = !starred.some((track) => track.id === command.id);
+      await client.setStar(command.id, nextState);
+      invalidateNavidromeLibrary();
+      return { starred: { id: command.id, starred: nextState } };
+    }
+    case "CreatePlaylist":
+      await client.createPlaylist(command.name, command.songIds);
+      invalidateNavidromeLibrary();
+      return undefined;
+    case "RenamePlaylist":
+      await client.renamePlaylist(command.id, command.name);
+      invalidateNavidromeLibrary();
+      return undefined;
+    case "DeletePlaylist":
+      await client.deletePlaylist(command.id);
+      invalidateNavidromeLibrary();
+      return undefined;
+    case "AddSongToPlaylist":
+      await client.addPlaylistSong(command.playlistId, command.songId);
+      invalidateNavidromeLibrary();
+      return undefined;
+    case "RemovePlaylistSong":
+      await client.removePlaylistSong(command.playlistId, command.index);
+      invalidateNavidromeLibrary();
+      return undefined;
+    case "RefreshPlaylists":
+      await refreshNavidromePlaylists(settings);
+      return undefined;
+    case "RefreshArtists":
+    case "RefreshStarred":
+    case "RefreshRandom":
+    case "RefreshRadio":
+      invalidateNavidromeLibrary();
+      await getNavidromeLibrary(settings, true);
+      return undefined;
+    case "ShuffleLibrary":
+      return { songs: await client.getRandom() };
+    default:
+      return undefined;
+  }
+}

@@ -5,6 +5,7 @@ import {
   sendDaemonCommand,
   socketExists,
 } from "./daemon-ipc";
+import { getNavidromeLibrary, runNavidromeCommand } from "./navidrome-client";
 import type { PlayerCommand, PlayerView } from "./types";
 
 function preferDaemon(): boolean {
@@ -13,12 +14,57 @@ function preferDaemon(): boolean {
   return socketExists();
 }
 
+function isNavidromeCommand(cmd: PlayerCommand): boolean {
+  return [
+    "LoadArtist",
+    "LoadAlbum",
+    "LoadPlaylist",
+    "Search",
+    "RefreshStarred",
+    "RefreshRandom",
+    "RefreshRadio",
+    "RefreshArtists",
+    "RefreshPlaylists",
+    "ToggleStar",
+    "CreatePlaylist",
+    "RenamePlaylist",
+    "DeletePlaylist",
+    "RemovePlaylistSong",
+    "AddSongToPlaylist",
+    "ShuffleLibrary",
+  ].includes(cmd.type);
+}
+
+function emptyLibrary() {
+  return { artists: [], playlists: [], starred: [], random: [], radio: [], folders: [] };
+}
+
+async function withNavidromeLibrary(view: PlayerView): Promise<PlayerView> {
+  try {
+    const result = await getNavidromeLibrary(view.snapshot.settings);
+    const message = result.warnings.length > 0
+      ? `Some Navidrome lists failed to refresh (${result.warnings.join("; ")}).`
+      : view.snapshot.message;
+    return { ...view, snapshot: { ...view.snapshot, library: result.library, message } };
+  } catch (err) {
+    return {
+      ...view,
+      snapshot: {
+        ...view.snapshot,
+        library: emptyLibrary(),
+        message: `Navidrome poll failed (${(err as Error).message}).`,
+      },
+    };
+  }
+}
+
 export async function getPlayerSnapshot(): Promise<PlayerView> {
   if (!preferDaemon()) {
     return { snapshot: getDemoPlayer().snapshot() };
   }
   try {
-    return { snapshot: await fetchDaemonSnapshot() };
+    const snapshot = await fetchDaemonSnapshot();
+    return withNavidromeLibrary({ snapshot });
   } catch (err) {
     const demo = getDemoPlayer().snapshot();
     return {
@@ -37,16 +83,26 @@ export async function runPlayerCommand(cmd: PlayerCommand): Promise<PlayerView> 
     return getDemoPlayer().command(cmd);
   }
   try {
-    return await sendDaemonCommand(cmd);
+    if (!isNavidromeCommand(cmd)) return withNavidromeLibrary(await sendDaemonCommand(cmd));
+
+    const snapshot = await fetchDaemonSnapshot();
+    const data = await runNavidromeCommand(snapshot.settings, cmd);
+    if (cmd.type === "ShuffleLibrary") {
+      const songs = data?.songs ?? [];
+      if (songs.length > 0) {
+        await sendDaemonCommand({ type: "Enqueue", songs, mode: { kind: "replace", playFrom: 0 } });
+      }
+    }
+    const current = cmd.type === "ShuffleLibrary" ? await fetchDaemonSnapshot() : snapshot;
+    return withNavidromeLibrary({ snapshot: { ...current, message: null }, data });
   } catch (err) {
-    // Do not apply the command to the demo player: that looks like a successful
-    // save while the live daemon never got the credentials.
+    const source = isNavidromeCommand(cmd) ? "Navidrome" : "Ferrosonic";
     try {
       const snapshot = await fetchDaemonSnapshot();
       return {
         snapshot: {
           ...snapshot,
-          message: `Daemon command failed (${(err as Error).message}).`,
+          message: `${source} request failed (${(err as Error).message}).`,
         },
       };
     } catch {
@@ -56,7 +112,7 @@ export async function runPlayerCommand(cmd: PlayerCommand): Promise<PlayerView> 
           ...demo,
           mode: "disconnected",
           socketPath: getConfiguredSocketPath(),
-          message: `Daemon command failed (${(err as Error).message}). Showing demo state.`,
+          message: `${source} request failed (${(err as Error).message}). Showing demo state.`,
         },
       };
     }

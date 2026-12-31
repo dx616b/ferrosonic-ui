@@ -1,4 +1,4 @@
-/** Shared player types mirroring ferrosonic-ng daemon IPC state. */
+/** UI types for Navidrome catalog data and ferrosonic-ng player IPC state. */
 
 export type PlaybackState = "Stopped" | "Playing" | "Paused";
 export type RepeatMode = "Off" | "One" | "All";
@@ -104,6 +104,7 @@ export interface PlayerData {
   };
   connection?: { ok: boolean; message: string };
   notice?: string;
+  starred?: { id: string; starred: boolean };
 }
 
 export interface PlayerView {
