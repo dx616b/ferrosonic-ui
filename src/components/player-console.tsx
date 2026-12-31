@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 
+import { CoverArt } from "@/components/cover-art";
 import { LibraryPage } from "@/components/pages/library-page";
 import { PlaylistsPage } from "@/components/pages/playlists-page";
 import { QueuePage } from "@/components/pages/queue-page";
@@ -313,15 +314,28 @@ export function PlayerConsole() {
       <section className="ferro-panel sticky top-[env(safe-area-inset-top,0px)] z-30 space-y-2 bg-[#07131c]/95 p-3 [@media(max-height:700px)]:space-y-1 [@media(max-height:700px)]:p-2 [@media(min-width:640px)]:top-3 [@media(min-width:640px)]:space-y-3 [@media(min-width:640px)]:p-4">
         <div className="flex flex-col gap-3 [@media(min-width:640px)]:flex-row [@media(min-width:640px)]:flex-wrap [@media(min-width:640px)]:items-end [@media(min-width:640px)]:justify-between">
           <div className="min-w-0 [@media(min-width:640px)]:flex-1">
-            <p className="hidden text-[10px] uppercase tracking-[0.2em] text-[var(--ferro-muted)] [@media(min-width:640px)]:block">Now playing</p>
-            <p className="truncate font-display text-[clamp(1.05rem,2.4vw,1.75rem)] tracking-[-0.03em]">
-              {np.song?.title ?? (loaded ? "Nothing queued" : "Connecting…")}
-            </p>
-            <p className="truncate text-sm text-[var(--ferro-cyan)]">
-              {np.song?.artist ?? "—"}
-              {np.song?.album ? <span className="text-[var(--ferro-muted)]"> · {np.song.album}</span> : null}
-            </p>
-            {quality ? <p className="truncate font-mono text-xs text-[var(--ferro-yellow)]/90 [@media(max-height:700px)]:hidden">{quality}</p> : null}
+            <div className="flex min-w-0 items-center gap-3">
+              {np.song ? (
+                <CoverArt
+                  id={np.song.coverArtId}
+                  size={160}
+                  alt={`${np.song.album ?? np.song.title} cover art`}
+                  className="size-12 shrink-0 rounded-lg [@media(min-width:640px)]:size-16"
+                />
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <p className="hidden text-[10px] uppercase tracking-[0.2em] text-[var(--ferro-muted)] [@media(min-width:640px)]:block">Now playing</p>
+                <p className="truncate font-display text-[clamp(1.05rem,2.4vw,1.75rem)] tracking-[-0.03em]">
+                  {np.song?.title ?? (loaded ? "Nothing queued" : "Connecting…")}
+                </p>
+                <p className="truncate text-sm text-[var(--ferro-cyan)]">
+                  {np.song?.artist ?? "—"}
+                  {np.song?.album ? <span className="text-[var(--ferro-muted)]"> · {np.song.album}</span> : null}
+                </p>
+                {np.song?.genre ? <p className="truncate text-xs text-[var(--ferro-muted)]">{np.song.genre}</p> : null}
+                {quality ? <p className="truncate font-mono text-xs text-[var(--ferro-yellow)]/90 [@media(max-height:700px)]:hidden">{quality}</p> : null}
+              </div>
+            </div>
           </div>
           <div className="flex items-center justify-between gap-1 [@media(min-width:640px)]:justify-end [@media(min-width:640px)]:gap-2">
             <Button variant="outline" size="icon" aria-label="Previous track" disabled={pending} onClick={() => void send({ type: "Previous" })}>

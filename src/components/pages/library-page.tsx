@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 
+import { CoverArt } from "@/components/cover-art";
 import { Button } from "@/components/ui/button";
 import { SongList } from "@/components/song-list";
 import type { AlbumItem, ArtistItem, PlayerCommand, PlayerData, PlayerSnapshot, Track } from "@/lib/ferrosonic/types";
@@ -184,7 +185,12 @@ export function LibraryPage({
           <div className="grid gap-4 md:grid-cols-3">
             <Column title={`Artists (${hits.artists.length})`} className={searchPane === "artists" ? undefined : "max-md:hidden"}>
               <NameList
-                rows={hits.artists.map((artist) => ({ id: artist.id, label: artist.name, detail: artist.albumCount != null ? `${artist.albumCount} albums` : undefined }))}
+                rows={hits.artists.map((artist) => ({
+                  id: artist.id,
+                  label: artist.name,
+                  detail: artist.albumCount != null ? `${artist.albumCount} albums` : undefined,
+                  coverArtId: artist.coverArtId,
+                }))}
                 empty={loading === "search" ? "Searching artists…" : loadFailed ? "Search failed." : "No matching artists."}
                 selected={artistId}
                 onPick={(id) => {
@@ -195,7 +201,12 @@ export function LibraryPage({
             </Column>
             <Column title={`Albums (${hits.albums.length})`} className={searchPane === "albums" ? undefined : "max-md:hidden"}>
               <NameList
-                rows={hits.albums.map((album) => ({ id: album.id, label: album.name, detail: album.artist }))}
+                rows={hits.albums.map((album) => ({
+                  id: album.id,
+                  label: album.name,
+                  detail: [album.artist, album.year, album.genre].filter(Boolean).join(" · ") || undefined,
+                  coverArtId: album.coverArtId,
+                }))}
                 empty={loading === "search" ? "Searching albums…" : loadFailed ? "Search failed." : "No matching albums."}
                 selected={albumId}
                 onPick={(id) => {
@@ -239,6 +250,7 @@ export function LibraryPage({
                 id: artist.id,
                 label: artist.name,
                 detail: artist.albumCount != null ? `${artist.albumCount} albums` : undefined,
+                coverArtId: artist.coverArtId,
               }))}
               selected={artistId}
               onPick={(id) => {
@@ -252,7 +264,10 @@ export function LibraryPage({
               rows={albums.map((album) => ({
                 id: album.id,
                 label: album.name,
-                detail: [album.year, album.songCount != null ? `${album.songCount} songs` : undefined].filter(Boolean).join(" · "),
+                detail: [album.year, album.songCount != null ? `${album.songCount} songs` : undefined, album.genre]
+                  .filter(Boolean)
+                  .join(" · "),
+                coverArtId: album.coverArtId,
               }))}
               empty={loading === "artist" ? "Loading albums…" : loadFailed ? "Could not load albums. Try again." : "No albums found."}
               selected={albumId}
@@ -319,7 +334,7 @@ function NameList({
   onPick,
   empty = "Nothing here.",
 }: {
-  rows: { id: string; label: string; detail?: string }[];
+  rows: { id: string; label: string; detail?: string; coverArtId?: string }[];
   selected: string | null;
   onPick: (id: string) => void;
   empty?: string;
@@ -337,8 +352,13 @@ function NameList({
               selected === row.id && "bg-[var(--ferro-cyan)]/15 text-[var(--ferro-cyan)]",
             )}
           >
-            <span className="block truncate text-sm">{row.label}</span>
-            {row.detail ? <span className="block truncate text-xs text-[var(--ferro-muted)]">{row.detail}</span> : null}
+            <span className="flex min-w-0 items-center gap-3">
+              {row.coverArtId ? <CoverArt id={row.coverArtId} size={96} className="size-10 shrink-0 rounded" /> : null}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm">{row.label}</span>
+                {row.detail ? <span className="block truncate text-xs text-[var(--ferro-muted)]">{row.detail}</span> : null}
+              </span>
+            </span>
           </button>
         </li>
       ))}

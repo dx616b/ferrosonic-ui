@@ -75,6 +75,8 @@ function mapTrack(raw: JsonObject): Track {
     title: String(raw.title ?? raw.name ?? "Untitled"),
     artist: text(raw.artist),
     album: text(raw.album),
+    genre: text(raw.genre),
+    coverArtId: text(raw.coverArt),
     duration: number(raw.duration),
     track: number(raw.track),
     starred: starred === true || (typeof starred === "string" && starred !== "0"),
@@ -90,6 +92,7 @@ function mapArtist(raw: JsonObject): ArtistItem {
     id: String(raw.id ?? ""),
     name: String(raw.name ?? "Unknown artist"),
     albumCount: number(raw.albumCount),
+    coverArtId: text(raw.coverArt),
   };
 }
 
@@ -102,6 +105,8 @@ function mapAlbum(raw: JsonObject): AlbumItem {
     songCount: number(raw.songCount),
     year: number(raw.year),
     duration: number(raw.duration),
+    genre: text(raw.genre),
+    coverArtId: text(raw.coverArt),
   };
 }
 
@@ -112,6 +117,7 @@ function mapPlaylist(raw: JsonObject): PlaylistItem {
     songCount: number(raw.songCount) ?? 0,
     duration: number(raw.duration),
     owner: text(raw.owner),
+    coverArtId: text(raw.coverArt),
   };
 }
 
@@ -157,7 +163,7 @@ async function runPasswordEval(value: unknown): Promise<string> {
     throw new Error("Ferrosonic's PasswordEval setting is invalid.");
   }
   const output = await new Promise<string>((resolve, reject) => {
-    const child = execFile(file, args, { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 }, (error, stdout) => {
+    const child = execFile(/*turbopackIgnore: true*/ file, args, { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 }, (error, stdout) => {
       if (error) reject(new Error("Ferrosonic's PasswordEval command failed."));
       else resolve(stdout);
     });
@@ -223,7 +229,7 @@ class NavidromeClient {
     return new NavidromeClient(baseUrl, settings.username, await getPassword(settings), settings.musicFolderId);
   }
 
-  async request(action: string, params: Array<[string, string]> = [], scoped = false): Promise<JsonObject> {
+  private buildUrl(action: string, params: Array<[string, string]> = [], scoped = false): URL {
     const salt = randomBytes(8).toString("hex");
     const token = createHash("md5").update(this.password + salt).digest("hex");
     const url = new URL(`rest/${action}`, this.baseUrl);
@@ -235,8 +241,11 @@ class NavidromeClient {
     url.searchParams.set("f", "json");
     if (scoped && this.musicFolderId != null) url.searchParams.set("musicFolderId", String(this.musicFolderId));
     for (const [key, value] of params) url.searchParams.append(key, value);
+    return url;
+  }
 
-    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  async request(action: string, params: Array<[string, string]> = [], scoped = false): Promise<JsonObject> {
+    const response = await fetch(this.buildUrl(action, params, scoped), { signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`Navidrome returned HTTP ${response.status}.`);
     const body = object(await response.json());
     const payload = object(body?.["subsonic-response"]);
@@ -248,6 +257,20 @@ class NavidromeClient {
       throw new Error(code == null ? message : `Navidrome API ${code}: ${message}`);
     }
     return payload;
+  }
+
+  async getCoverArt(id: string, size: number): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const response = await fetch(this.buildUrl("getCoverArt", [["id", id], ["size", String(size)]]), {
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`Navidrome returned HTTP ${response.status} for cover art.`);
+    const contentType = response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    if (!contentType.startsWith("image/")) throw new Error("Navidrome returned a non-image cover-art response.");
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > 10 * 1024 * 1024) throw new Error("Cover art image is too large.");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > 10 * 1024 * 1024) throw new Error("Cover art image is too large.");
+    return { bytes, contentType };
   }
 
   async getArtists(): Promise<ArtistItem[]> {
@@ -359,6 +382,15 @@ class NavidromeClient {
   async removePlaylistSong(playlistId: string, index: number): Promise<void> {
     await this.request("updatePlaylist", [["playlistId", playlistId], ["songIndexToRemove", String(index)]]);
   }
+}
+
+export async function fetchNavidromeCoverArt(
+  settings: PlayerSettings,
+  id: string,
+  size: number,
+): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const client = await NavidromeClient.connect(settings);
+  return client.getCoverArt(id, Math.max(32, Math.min(1200, Math.round(size))));
 }
 
 export async function getNavidromeLibrary(settings: PlayerSettings, force = false): Promise<NavidromeLibraryResult> {

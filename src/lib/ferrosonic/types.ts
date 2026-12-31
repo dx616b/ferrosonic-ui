@@ -9,6 +9,8 @@ export interface Track {
   title: string;
   artist?: string;
   album?: string;
+  genre?: string;
+  coverArtId?: string;
   duration?: number;
   track?: number;
   starred?: boolean;
@@ -22,6 +24,7 @@ export interface ArtistItem {
   id: string;
   name: string;
   albumCount?: number;
+  coverArtId?: string;
 }
 
 export interface AlbumItem {
@@ -32,6 +35,8 @@ export interface AlbumItem {
   songCount?: number;
   year?: number;
   duration?: number;
+  genre?: string;
+  coverArtId?: string;
 }
 
 export interface PlaylistItem {
@@ -40,6 +45,7 @@ export interface PlaylistItem {
   songCount: number;
   duration?: number;
   owner?: string;
+  coverArtId?: string;
 }
 
 export interface MusicFolderItem {

@@ -5,7 +5,7 @@ import {
   sendDaemonCommand,
   socketExists,
 } from "./daemon-ipc";
-import { getNavidromeLibrary, runNavidromeCommand } from "./navidrome-client";
+import { fetchNavidromeCoverArt, getNavidromeLibrary, runNavidromeCommand } from "./navidrome-client";
 import type { PlayerCommand, PlayerView } from "./types";
 
 function preferDaemon(): boolean {
@@ -76,6 +76,11 @@ export async function getPlayerSnapshot(): Promise<PlayerView> {
       },
     };
   }
+}
+
+export async function getPlayerCoverArt(id: string, size: number) {
+  const snapshot = await fetchDaemonSnapshot();
+  return fetchNavidromeCoverArt(snapshot.settings, id, size);
 }
 
 export async function runPlayerCommand(cmd: PlayerCommand): Promise<PlayerView> {

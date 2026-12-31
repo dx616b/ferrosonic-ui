@@ -29,14 +29,14 @@ ferrosonic-ui               # web UI in the foreground
 Install a specific release candidate by setting `FERROSONIC_VERSION`:
 
 ```bash
-curl -sSf https://raw.githubusercontent.com/dx616b/ferrosonic-ui/main/install.sh | FERROSONIC_VERSION=0.4.21-rc.2 sh
+curl -sSf https://raw.githubusercontent.com/dx616b/ferrosonic-ui/main/install.sh | FERROSONIC_VERSION=0.4.21-rc.3 sh
 ```
 
 On an existing host, a side-by-side UI-only test install can use a separate directory, service, and port without starting another player:
 
 ```bash
 curl -sSf https://raw.githubusercontent.com/dx616b/ferrosonic-ui/main/install.sh | env \
-  FERROSONIC_VERSION=0.4.21-rc.2 \
+  FERROSONIC_VERSION=0.4.21-rc.3 \
   FERROSONIC_INSTALL_DIR="$HOME/.local/share/ferrosonic-ui-rc" \
   FERROSONIC_UNIT_NAME=ferrosonic-ui-rc.service \
   FERROSONIC_UI_PORT=4318 \
@@ -85,7 +85,7 @@ Force modes:
 
 ## What the UI controls
 
-Library, Queue, Quick Play, Playlists, Server, and Settings. The player bar stays pinned while the page scrolls. Library, search, Quick Play lists, stars, and playlist edits query Navidrome directly, reusing Ferrosonic’s existing server login. Playback, queue, and player settings (including server setup) go through daemon IPC. Theme, cava, cover art, and desktop notifications stay on the terminal.
+Library, Queue, Quick Play, Playlists, Server, and Settings. The player bar stays pinned while the page scrolls. Library, search, Quick Play lists, stars, playlist edits, cover art, and genre metadata query Navidrome directly, reusing Ferrosonic’s existing server login. Playback, queue, and player settings (including server setup) go through daemon IPC. Theme, cava, and desktop notifications stay in the terminal UI.
 
 ## Player backend
 

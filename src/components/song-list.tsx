@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ListPlus, Star, Trash2 } from "lucide-react";
 
+import { CoverArt } from "@/components/cover-art";
 import { formatTime } from "@/lib/ferrosonic/format";
 import type { Track } from "@/lib/ferrosonic/types";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ export function SongList({
               )}
             >
               <button type="button" onClick={() => onPlay(index)} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+                {track.coverArtId ? <CoverArt id={track.coverArtId} size={96} className="size-9 shrink-0 rounded" /> : null}
                 <span className="w-8 shrink-0 pt-0.5 text-right font-mono text-[10px] tabular-nums text-[var(--ferro-muted)]">
                   {current ? "▶" : number}
                 </span>
@@ -65,6 +67,7 @@ export function SongList({
                   <span className="block truncate text-xs text-[var(--ferro-muted)]">
                     {track.artist ?? "Unknown artist"}
                     {track.album ? ` · ${track.album}` : ""}
+                    {track.genre ? ` · ${track.genre}` : ""}
                   </span>
                 </span>
                 <span className="shrink-0 font-mono text-[10px] text-[var(--ferro-muted)]">
