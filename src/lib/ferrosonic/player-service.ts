@@ -16,6 +16,7 @@ function preferDaemon(): boolean {
 
 function isNavidromeCommand(cmd: PlayerCommand): boolean {
   return [
+    "BrowseAlbums",
     "LoadArtist",
     "LoadAlbum",
     "LoadPlaylist",

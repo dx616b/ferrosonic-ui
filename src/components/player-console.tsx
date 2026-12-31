@@ -325,7 +325,7 @@ export function PlayerConsole() {
               ) : null}
               <div className="min-w-0 flex-1">
                 <p className="hidden text-[10px] uppercase tracking-[0.2em] text-[var(--ferro-muted)] [@media(min-width:640px)]:block">Now playing</p>
-                <p className="truncate font-display text-[clamp(1.05rem,2.4vw,1.75rem)] tracking-[-0.03em]">
+                <p title={np.song?.title} className="break-words font-display text-[clamp(1.05rem,2.4vw,1.75rem)] leading-tight tracking-[-0.03em]">
                   {np.song?.title ?? (loaded ? "Nothing queued" : "Connecting…")}
                 </p>
                 <p className="truncate text-sm text-[var(--ferro-cyan)]">

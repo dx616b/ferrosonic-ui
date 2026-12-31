@@ -288,6 +288,15 @@ class NavidromeClient {
     return rows(artist?.album).map(mapAlbum);
   }
 
+  async getAlbumPage(offset: number, size: number): Promise<AlbumItem[]> {
+    const result = object((await this.request("getAlbumList2", [
+      ["type", "alphabeticalByName"],
+      ["size", String(Math.max(1, Math.min(500, Math.round(size))))],
+      ["offset", String(Math.max(0, Math.round(offset)))],
+    ], true)).albumList2);
+    return rows(result?.album).map(mapAlbum);
+  }
+
   async getAlbumSongs(albumId: string): Promise<Track[]> {
     const album = object((await this.request("getAlbum", [["id", albumId]])).album);
     return rows(album?.song).map(mapTrack);
@@ -457,6 +466,8 @@ export async function runNavidromeCommand(
 ): Promise<PlayerData | undefined> {
   const client = await NavidromeClient.connect(settings);
   switch (command.type) {
+    case "BrowseAlbums":
+      return { albums: await client.getAlbumPage(command.offset, command.size) };
     case "LoadArtist":
       return { albums: await client.getAlbums(command.id) };
     case "LoadAlbum":
