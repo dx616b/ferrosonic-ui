@@ -95,7 +95,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          RELEASE_ARGS=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            RELEASE_ARGS+=(--prerelease)
+          fi
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
             --notes "One binary: web control and the ferrosonic player. Run \`ferrosonic-ui\` and open the printed URL. mpv is required for audio." \
+            "${RELEASE_ARGS[@]}" \
             "ferrosonic-ui-${GITHUB_REF_NAME#v}-linux-x86_64"
