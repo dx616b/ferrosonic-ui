@@ -388,6 +388,8 @@ class DemoPlayer {
         this.playFrom(songs, cmd.mode.playFrom ?? 0);
         return;
       }
+      case "BrowseAlbums":
+        return { albums: ALBUMS.slice(cmd.offset, cmd.offset + cmd.size).map((album) => ({ ...album })) };
       case "LoadArtist":
         return { albums: ALBUMS.filter((album) => album.artistId === cmd.id).map((album) => ({ ...album })) };
       case "LoadAlbum":

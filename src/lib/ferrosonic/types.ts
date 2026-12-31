@@ -142,6 +142,7 @@ export type PlayerCommand =
   | { type: "SetRepeatMode"; mode: RepeatMode }
   | { type: "CycleRepeat" }
   | { type: "Enqueue"; songs: Track[]; mode: EnqueueMode }
+  | { type: "BrowseAlbums"; offset: number; size: number }
   | { type: "LoadArtist"; id: string }
   | { type: "LoadAlbum"; id: string }
   | { type: "LoadPlaylist"; id: string }

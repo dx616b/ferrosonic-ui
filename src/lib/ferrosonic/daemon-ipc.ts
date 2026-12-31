@@ -145,6 +145,8 @@ function toDaemonRequest(cmd: PlayerCommand): unknown {
               : { Replace: { play_from: cmd.mode.playFrom } },
         },
       };
+    case "BrowseAlbums":
+      throw new Error("BrowseAlbums is handled directly by the Navidrome client.");
     case "LoadArtist":
       return { LoadArtist: cmd.id };
     case "LoadAlbum":
